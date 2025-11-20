@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Autosweep PDF Transaction Extractor</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+<div style="text-align:center;">
+    <img src="/static/logo.png" alt="Logo" style="width:120px; margin-bottom: 10px;">
+</div>
+            <h1>Autosweep PDF Transaction Extractor</h1>
+            <p>Upload a PDF file to extract transaction data and download as Excel</p>
+        </div>
+
+        <div class="upload-section">
+            <form id="uploadForm" enctype="multipart/form-data">
+                <div class="file-input-wrapper">
+                    <input type="file" id="fileInput" name="file" accept=".pdf" required>
+                    <label for="fileInput" id="fileLabel">
+                        <div class="upload-icon">📄</div>
+                        <div class="upload-text">Click to select PDF file or drag and drop</div>
+                        <div class="upload-hint">Supported format: PDF</div>
+                    </label>
+                </div>
+                <button type="submit" id="submitBtn" disabled>Extract Data</button>
+            </form>
+        </div>
+
+        <div id="status" class="status"></div>
+        
+        <div id="result" class="result"></div>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const fileLabel = document.getElementById('fileLabel');
+        const submitBtn = document.getElementById('submitBtn');
+        const uploadForm = document.getElementById('uploadForm');
+        const status = document.getElementById('status');
+        const result = document.getElementById('result');
+
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                fileLabel.querySelector('.upload-text').textContent = file.name;
+                submitBtn.disabled = false;
+            } else {
+                fileLabel.querySelector('.upload-text').textContent = 'Click to select PDF file or drag and drop';
+                submitBtn.disabled = true;
+            }
+        });
+
+        const fileLabelElement = document.querySelector('.file-input-wrapper');
+        
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            fileLabelElement.addEventListener(eventName, preventDefaults, false);
+        });
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            fileLabelElement.addEventListener(eventName, () => {
+                fileLabelElement.classList.add('drag-over');
+            }, false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            fileLabelElement.addEventListener(eventName, () => {
+                fileLabelElement.classList.remove('drag-over');
+            }, false);
+        });
+
+        fileLabelElement.addEventListener('drop', (e) => {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            if (files.length > 0) {
+                fileInput.files = files;
+                fileLabel.querySelector('.upload-text').textContent = files[0].name;
+                submitBtn.disabled = false;
+            }
+        });
+
+        uploadForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const file = fileInput.files[0];
+            if (!file) {
+                showStatus('Please select a file', 'error');
+                return;
+            }
+
+            if (!file.name.toLowerCase().endsWith('.pdf')) {
+                showStatus('Please select a valid PDF file', 'error');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            const fileSizeMB = (file.size / 1024 / 1024).toFixed(1);
+            let statusMsg = 'Processing PDF...';
+            if (file.size > 10 * 1024 * 1024) {
+                statusMsg = `Processing large PDF (${fileSizeMB} MB)... This may take a few minutes. Please wait...`;
+            }
+            
+            showStatus(statusMsg, 'loading');
+            submitBtn.disabled = true;
+            result.innerHTML = '';
+
+            try {
+                const response = await fetch('/extract', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.error || 'Failed to process PDF');
+                }
+
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = file.name.replace('.pdf', '_clean.xlsx');
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                document.body.removeChild(a);
+
+                showStatus('Success! Excel file downloaded', 'success');
+                result.innerHTML = `
+                    <div class="success-message">
+                        <h3>✓ Extraction Complete</h3>
+                        <p>Your Excel file has been downloaded: <strong>${a.download}</strong></p>
+                        <p>The file contains extracted transaction data with tag numbers, plate numbers, IER numbers, and amounts.</p>
+                    </div>
+                `;
+
+            } catch (error) {
+                showStatus('Error: ' + error.message, 'error');
+                result.innerHTML = `
+                    <div class="error-message">
+                        <h3>✗ Extraction Failed</h3>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+
+        function showStatus(message, type) {
+            status.textContent = message;
+            status.className = 'status ' + type;
+            status.style.display = 'block';
+        }
+    </script>
+</body>
+</html>
